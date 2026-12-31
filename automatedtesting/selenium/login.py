@@ -7,6 +7,7 @@ from selenium.webdriver.support import expected_conditions as EC
 
 
 def login(user, password):
+    print(f"Attempting login for user: {user}")
     print("Starting the browser...")
     options = Options()
     options.add_argument("--headless=new")
@@ -26,20 +27,54 @@ def login(user, password):
             EC.presence_of_element_located((By.CLASS_NAME, "inventory_item"))
         )
         assert "inventory" in driver.current_url
+        print(f"Login succeeded for user: {user}")
         print("PASS: login")
 
-        driver.find_element(By.CLASS_NAME, "inventory_item").click()
-        WebDriverWait(driver, 10).until(
-            EC.presence_of_element_located((By.CLASS_NAME, "inventory_details"))
-        )
-        driver.find_element(By.NAME, "add-to-cart").click()
-        driver.find_element(By.CLASS_NAME, "shopping_cart_link").click()
-        assert driver.find_elements(By.CLASS_NAME, "cart_item")
-        print("PASS: add item to cart")
+        inventory = driver.find_elements(By.CLASS_NAME, "inventory_item")
+        assert inventory, "Expected at least one inventory item"
+        expected_count = len(inventory)
+        product_names = [
+            item.find_element(By.CLASS_NAME, "inventory_item_name").text
+            for item in inventory
+        ]
+        assert len(set(product_names)) == expected_count, "Expected unique product names"
+        for index in range(expected_count):
+            item = driver.find_elements(By.CLASS_NAME, "inventory_item")[index]
+            item.find_element(By.CSS_SELECTOR, "button.btn_inventory").click()
+            print(f"Added to cart: {product_names[index]}")
 
-        driver.find_element(By.NAME, "remove").click()
-        assert not driver.find_elements(By.CLASS_NAME, "cart_item")
-        print("PASS: remove item from cart")
+        driver.find_element(By.CLASS_NAME, "shopping_cart_link").click()
+        WebDriverWait(driver, 10).until(
+            lambda current_driver: len(
+                current_driver.find_elements(By.CLASS_NAME, "cart_item")
+            )
+            == expected_count
+        )
+        cart_items = driver.find_elements(By.CLASS_NAME, "cart_item")
+        cart_names = [
+            item.find_element(By.CLASS_NAME, "inventory_item_name").text
+            for item in cart_items
+        ]
+        assert set(cart_names) == set(product_names), "Cart contents do not match added products"
+        print(f"PASS: all {expected_count} products added to cart")
+
+        removed_items = []
+        while cart_items := driver.find_elements(By.CLASS_NAME, "cart_item"):
+            remaining_count = len(cart_items)
+            item = cart_items[0]
+            removed_items.append(
+                item.find_element(By.CLASS_NAME, "inventory_item_name").text
+            )
+            item.find_element(By.NAME, "remove").click()
+            WebDriverWait(driver, 10).until(
+                lambda current_driver: len(
+                    current_driver.find_elements(By.CLASS_NAME, "cart_item")
+                )
+                < remaining_count
+            )
+        assert set(removed_items) == set(product_names), "Removed products do not match added products"
+        print("Products removed from cart: " + ", ".join(removed_items))
+        print(f"PASS: all {expected_count} products removed from cart")
 
         driver.find_element(By.ID, "react-burger-menu-btn").click()
         WebDriverWait(driver, 10).until(

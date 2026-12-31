@@ -13,10 +13,10 @@
             "type": "text/javascript",
             "exec": [
               "pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
-              "const data = pm.response.json();",
-              "pm.test(\"Response is a non-empty array\", function () { pm.expect(data).to.be.an(\"array\").and.not.empty; });",
+              "const authors = pm.response.json();",
+              "pm.test(\"Response is a non-empty array\", function () { pm.expect(authors).to.be.an(\"array\").and.not.empty; });",
               "pm.test(\"Author objects contain required fields\", function () {",
-              "  data.forEach(function (author) {",
+              "  authors.forEach(function (author) {",
               "    pm.expect(author).to.have.property(\"id\");",
               "    pm.expect(author).to.have.property(\"idBook\");",
               "    pm.expect(author).to.have.property(\"firstName\");",

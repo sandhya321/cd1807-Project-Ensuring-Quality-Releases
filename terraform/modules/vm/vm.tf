@@ -20,6 +20,10 @@ resource "azurerm_linux_virtual_machine" "test" {
   disable_password_authentication = true
   network_interface_ids           = [azurerm_network_interface.test.id]
 
+  identity {
+    type = "SystemAssigned"
+  }
+
   admin_ssh_key {
     username   = var.admin_username
     public_key = var.admin_ssh_public_key != "" ? var.admin_ssh_public_key : file(pathexpand(var.admin_ssh_public_key_path))
@@ -35,4 +39,14 @@ resource "azurerm_linux_virtual_machine" "test" {
     sku       = "22_04-lts-gen2"
     version   = "latest"
   }
+}
+
+resource "azurerm_virtual_machine_extension" "azure_monitor_agent" {
+  name                       = "AzureMonitorLinuxAgent"
+  virtual_machine_id         = azurerm_linux_virtual_machine.test.id
+  publisher                  = "Microsoft.Azure.Monitor"
+  type                       = "AzureMonitorLinuxAgent"
+  type_handler_version       = "1.0"
+  auto_upgrade_minor_version = true
+  automatic_upgrade_enabled  = true
 }

@@ -3,8 +3,11 @@ name: Terraform validation
 trigger:
   - main
 
-pool:
-  vmImage: ubuntu-latest
+parameters:
+  - name: runPerformanceTests
+    displayName: Run JMeter stress and endurance tests
+    type: boolean
+    default: false
 
 variables:
   terraformVersion: '1.12.2'
@@ -14,6 +17,8 @@ variables:
   tfStateStorageAccount: 'tfstate3004131796'
   tfStateContainer: 'tfstate'
   tfStateKey: 'test.terraform.tfstate'
+  azureWebAppName: 'quality-release-AppService'
+  seleniumLogDirectory: '/home/testuser/selenium-logs'
   vmAdminSshPublicKey: 'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCwNUwJPsvAXhhx5/dDwseku0EafU8YBk1I6jD+gg8EoNS9m8CV/PFWSmlQ22bF9Y7NOCIKduLNG/wa2hhqAiRf+n3TNcAZC7X1uaGulOf83+Z/ItrMXXBBfBFHsKAp6slxOHUhi9y6vOItZB9487qDGmO0TvL2SG/VBkIG1GJHIt/2Qglad4LXfggN+EYEp4Aww3vmdUu9ljYcurSUvOTynfFPpYHCfe2xxjjcnulnvfWzuD3sLXa9q0TJZqdYeXnvWder4WFjsumLNKixX7n3oRVlAbK4KsC4ljfu2vVhnoMfwW+EIqoP9Q+8wOZd4AD64wHKh50+kP3mq25WMovr4x+t3HNJCjrARuuk072TlgHQp2naZJPZxyf5mk4OMyNh8cwz5CIU9AkFLKthd3zH82tHuLMT+1WXCzmHn34ZQ5QMCtmVhzCOAxCgaexLTf2vlOrsHXlyUABY0lC43rYwanKoZipy2qQaQUdG+b2FSxRy4PeXXhn/sGc3mCE3RM0= eashwargandarapu@Eashwars-MacBook-Air.local'
 
 stages:
@@ -22,6 +27,8 @@ stages:
     jobs:
       - job: ValidateAndPlan
         displayName: Initialize, validate, and plan
+        pool:
+          vmImage: ubuntu-latest
         steps:
           - checkout: self
 
@@ -61,25 +68,278 @@ stages:
               TF_VAR_vm_admin_ssh_public_key: '$(vmAdminSshPublicKey)'
 
   - stage: PackageFakeRestAPI
-    displayName: Package FakeRestAPI
+    displayName: Package FakeRestAPI for deployment
     dependsOn: TerraformValidation
     jobs:
-      - job: Package
+      - job: BuildFakeRestAPIZip
+        pool:
+          vmImage: ubuntu-latest
         steps:
           - checkout: self
 
+          - script: python3 -m unittest discover -s automatedtesting/jmeter/fakerestapi/tests -v
+            displayName: Test Linux FakeRestAPI
+            env:
+              PYTHONDONTWRITEBYTECODE: '1'
+
           - task: ArchiveFiles@2
-            displayName: Archive FakeRestAPI
+            displayName: Archive Linux FakeRestAPI
             inputs:
-              rootFolderOrFile: '$(Build.SourcesDirectory)/automatedtesting/jmeter/fakerestapi'
+              rootFolderOrFile: '$(Build.SourcesDirectory)/automatedtesting/jmeter/fakerestapi/linux'
               includeRootFolder: false
               archiveType: zip
-              archiveFile: '$(Build.ArtifactStagingDirectory)/FakeRestAPI.zip'
+              archiveFile: '$(Build.ArtifactStagingDirectory)/fakerestapi.zip'
               replaceExistingArchive: true
 
           - task: PublishPipelineArtifact@1
-            displayName: Publish FakeRestAPI package
+            displayName: Publish FakeRestAPI deployment package
             inputs:
-              targetPath: '$(Build.ArtifactStagingDirectory)'
+              targetPath: '$(Build.ArtifactStagingDirectory)/fakerestapi.zip'
               artifact: FakeRestAPI
               publishLocation: pipeline
+
+  - stage: DeployFakeRestAPI
+    displayName: Deploy FakeRestAPI to App Service
+    dependsOn:
+      - TerraformValidation
+      - PackageFakeRestAPI
+    jobs:
+      - deployment: DeployFakeRestAPI
+        displayName: Deploy to Linux App Service
+        environment:
+          name: test-vm
+        pool:
+          vmImage: ubuntu-latest
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - task: DownloadPipelineArtifact@2
+                  displayName: Download FakeRestAPI package
+                  inputs:
+                    artifact: FakeRestAPI
+                    path: '$(Pipeline.Workspace)/FakeRestAPI'
+
+                - task: AzureWebApp@1
+                  displayName: Deploy FakeRestAPI
+                  inputs:
+                    azureSubscription: '$(azureServiceConnectionId)'
+                    appType: webAppLinux
+                    appName: '$(azureWebAppName)'
+                    package: '$(Pipeline.Workspace)/FakeRestAPI/fakerestapi.zip'
+                    runtimeStack: 'PYTHON|3.11'
+                    deploymentMethod: zipDeploy
+
+                - script: |
+                    url="https://$(azureWebAppName).azurewebsites.net/api/v1/Authors"
+                    for attempt in $(seq 1 18); do
+                      if curl --fail --silent --show-error "$url" --output /dev/null; then
+                        echo "FakeRestAPI is responding at $url"
+                        exit 0
+                      fi
+                      sleep 10
+                    done
+                    echo "FakeRestAPI did not become healthy at $url" >&2
+                    exit 1
+                  displayName: Wait for FakeRestAPI health check
+
+  - stage: PostmanTests
+    displayName: Postman API tests
+    dependsOn: DeployFakeRestAPI
+    jobs:
+      - job: NewmanSuites
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - checkout: self
+
+          - script: |
+              mkdir -p "$(Agent.TempDirectory)/newman"
+              npm install --no-audit --no-fund --prefix "$(Agent.TempDirectory)/newman" newman
+            displayName: Install Newman
+
+          - script: >
+              "$(Agent.TempDirectory)/newman/node_modules/.bin/newman"
+              run automatedtesting/postman/TestSuite.Data-Validation.json
+              --environment automatedtesting/postman/Test.environment.json
+              --env-var "baseUrl=https://$(azureWebAppName).azurewebsites.net"
+              --reporters cli,junit
+              --reporter-junit-export "$(Agent.TempDirectory)/postman-data-validation.xml"
+            displayName: Run data validation collection
+
+          - script: >
+              "$(Agent.TempDirectory)/newman/node_modules/.bin/newman"
+              run automatedtesting/postman/TestSuite.Regression.json
+              --environment automatedtesting/postman/Test.environment.json
+              --env-var "baseUrl=https://$(azureWebAppName).azurewebsites.net"
+              --reporters cli,junit
+              --reporter-junit-export "$(Agent.TempDirectory)/postman-regression.xml"
+            displayName: Run regression collection
+            condition: succeededOrFailed()
+
+          - task: PublishTestResults@2
+            displayName: Publish Postman test results
+            condition: succeededOrFailed()
+            inputs:
+              testResultsFormat: JUnit
+              testResultsFiles: 'postman-*.xml'
+              searchFolder: '$(Agent.TempDirectory)'
+              mergeTestResults: true
+              failTaskOnFailedTests: true
+              testRunTitle: Postman API tests
+
+  - stage: SeleniumTests
+    displayName: Selenium functional tests
+    dependsOn: TerraformValidation
+    jobs:
+      - deployment: SauceDemoCart
+        displayName: Run Sauce Demo suite on the Linux VM
+        environment:
+          name: test-vm
+          resourceType: VirtualMachine
+          tags: linux,test
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+
+                - script: |
+                    set -euo pipefail
+                    log_dir="$(seleniumLogDirectory)"
+                    log_file="$log_dir/saucedemo-$(Build.BuildId).log"
+                    echo "##vso[task.setvariable variable=seleniumLogFile]$log_file"
+                    mkdir -p "$log_dir"
+                    touch "$log_file"
+                    {
+                      echo "Starting Sauce Demo Selenium suite on:"
+                      hostname
+                      if ! command -v google-chrome >/dev/null 2>&1; then
+                        echo "Google Chrome is not installed; install google-chrome-stable on the Linux VM."
+                        exit 1
+                      fi
+                      google-chrome --version
+                      python3 -m venv "$(Agent.TempDirectory)/selenium-venv"
+                      "$(Agent.TempDirectory)/selenium-venv/bin/pip" install selenium
+                      "$(Agent.TempDirectory)/selenium-venv/bin/python" automatedtesting/selenium/login.py
+                    } 2>&1 | tee -a "$log_file"
+                  displayName: Run and capture Selenium suite
+
+                - task: PublishPipelineArtifact@1
+                  displayName: Publish Selenium log
+                  condition: succeededOrFailed()
+                  inputs:
+                    targetPath: '$(seleniumLogFile)'
+                    artifact: SeleniumTestLog
+                    publishLocation: pipeline
+
+  - stage: JMeterTests
+    displayName: JMeter performance tests
+    dependsOn: DeployFakeRestAPI
+    condition: and(succeeded(), eq('${{ parameters.runPerformanceTests }}', 'true'))
+    jobs:
+      - job: LoadSuites
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - checkout: self
+
+          - script: |
+              set -e
+              mkdir -p "$(Build.ArtifactStagingDirectory)/jmeter"
+              curl -fsSL \
+                https://archive.apache.org/dist/jmeter/binaries/apache-jmeter-5.6.3.tgz \
+                -o "$(Agent.TempDirectory)/apache-jmeter.tgz"
+              tar -xzf "$(Agent.TempDirectory)/apache-jmeter.tgz" -C "$(Agent.TempDirectory)"
+              java -version
+            displayName: Install Apache JMeter
+
+          - script: |
+              set +e
+              jmeter="$(Agent.TempDirectory)/apache-jmeter-5.6.3/bin/jmeter"
+              output="$(Build.ArtifactStagingDirectory)/jmeter"
+              "$jmeter" -n \
+                -t automatedtesting/jmeter/test-suite/StressTestSuite.jmx \
+                -JbaseUrl="$(azureWebAppName).azurewebsites.net" \
+                -l "$output/stress.jtl" \
+                -e -o "$output/stress-html"
+              stress_status=$?
+              "$jmeter" -n \
+                -t automatedtesting/jmeter/test-suite/EnduranceTestSuite.jmx \
+                -JbaseUrl="$(azureWebAppName).azurewebsites.net" \
+                -l "$output/endurance.jtl" \
+                -e -o "$output/endurance-html"
+              endurance_status=$?
+              python3 automatedtesting/jmeter/check_error_rate.py \
+                "$output/stress.jtl" "$output/endurance.jtl"
+              report_status=$?
+              if [ "$stress_status" -ne 0 ] || [ "$endurance_status" -ne 0 ] || [ "$report_status" -ne 0 ]; then
+                exit 1
+              fi
+            displayName: Run stress and endurance suites
+
+          - task: PublishPipelineArtifact@1
+            displayName: Publish JMeter reports
+            condition: succeededOrFailed()
+            inputs:
+              targetPath: '$(Build.ArtifactStagingDirectory)/jmeter'
+              artifact: JMeterReports
+              publishLocation: pipeline
+
+  - stage: ArchiveAndPublish
+    displayName: Archive and publish packages
+    dependsOn:
+      - TerraformValidation
+      - DeployFakeRestAPI
+      - PostmanTests
+      - SeleniumTests
+      - JMeterTests
+    condition: and(
+      succeeded('TerraformValidation'),
+      succeeded('DeployFakeRestAPI'),
+      succeeded('PostmanTests'),
+      succeeded('SeleniumTests'),
+      in(dependencies.JMeterTests.result, 'Succeeded', 'Skipped')
+      )
+    jobs:
+      - deployment: ArchivePackages
+        environment:
+          name: test-vm
+          resourceType: VirtualMachine
+          tags: linux,test
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+
+                - task: DownloadPipelineArtifact@2
+                  displayName: Download FakeRestAPI package
+                  inputs:
+                    artifact: FakeRestAPI
+                    path: '$(Build.ArtifactStagingDirectory)'
+
+                - task: ArchiveFiles@2
+                  displayName: Archive Selenium tests
+                  inputs:
+                    rootFolderOrFile: '$(Build.SourcesDirectory)/automatedtesting/selenium'
+                    includeRootFolder: false
+                    archiveType: zip
+                    archiveFile: '$(Build.ArtifactStagingDirectory)/selenium.zip'
+                    replaceExistingArchive: true
+
+                - task: ArchiveFiles@2
+                  displayName: Archive JMeter test suites
+                  inputs:
+                    rootFolderOrFile: '$(Build.SourcesDirectory)/automatedtesting/jmeter/test-suite'
+                    includeRootFolder: false
+                    archiveType: zip
+                    archiveFile: '$(Build.ArtifactStagingDirectory)/jmeter-test-suite.zip'
+                    replaceExistingArchive: true
+
+                - task: PublishPipelineArtifact@1
+                  displayName: Publish test packages
+                  inputs:
+                    targetPath: '$(Build.ArtifactStagingDirectory)'
+                    artifact: QualityReleasePackages
+                    publishLocation: pipeline
