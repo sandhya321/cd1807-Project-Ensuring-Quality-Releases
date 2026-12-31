@@ -1,0 +1,78 @@
+{
+  "info": {
+    "name": "Regression Test Suite",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Create author",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Create succeeds\", function () { pm.response.to.have.status(200); });",
+              "const author = pm.response.json();",
+              "pm.test(\"Created author is returned\", function () {",
+              "  pm.expect(author).to.have.property(\"id\");",
+              "  pm.expect(author.firstName).to.eql(\"Regression\");",
+              "  pm.expect(author.lastName).to.eql(\"Test\");",
+              "});",
+              "pm.environment.set(\"createdAuthorId\", author.id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{ \"id\": 0, \"idBook\": 1, \"firstName\": \"Regression\", \"lastName\": \"Test\" }"
+        },
+        "url": "{{baseUrl}}/api/v1/Authors"
+      }
+    },
+    {
+      "name": "Read created author",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Read succeeds\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Read returns author name\", function () {",
+              "  const author = pm.response.json();",
+              "  pm.expect(author.firstName).to.eql(\"Regression\");",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/v1/Authors/{{createdAuthorId}}"
+      }
+    },
+    {
+      "name": "Delete created author",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": ["pm.test(\"Delete succeeds\", function () { pm.response.to.have.status(200); });"]
+          }
+        }
+      ],
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": "{{baseUrl}}/api/v1/Authors/{{createdAuthorId}}"
+      }
+    }
+  ]
+}

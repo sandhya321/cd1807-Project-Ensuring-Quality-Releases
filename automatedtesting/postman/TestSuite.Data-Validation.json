@@ -1,0 +1,62 @@
+{
+  "info": {
+    "name": "Data Validation Test Suite",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Get all authors",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
+              "const data = pm.response.json();",
+              "pm.test(\"Response is a non-empty array\", function () { pm.expect(data).to.be.an(\"array\").and.not.empty; });",
+              "pm.test(\"Author objects contain required fields\", function () {",
+              "  data.forEach(function (author) {",
+              "    pm.expect(author).to.have.property(\"id\");",
+              "    pm.expect(author).to.have.property(\"idBook\");",
+              "    pm.expect(author).to.have.property(\"firstName\");",
+              "    pm.expect(author).to.have.property(\"lastName\");",
+              "  });",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/v1/Authors"
+      }
+    },
+    {
+      "name": "Get author by id",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
+              "const author = pm.response.json();",
+              "pm.test(\"Author id matches request\", function () { pm.expect(author.id).to.eql(Number(pm.environment.get(\"authorId\"))); });",
+              "pm.test(\"Names are strings\", function () {",
+              "  pm.expect(author.firstName).to.be.a(\"string\");",
+              "  pm.expect(author.lastName).to.be.a(\"string\");",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/v1/Authors/{{authorId}}"
+      }
+    }
+  ]
+}
