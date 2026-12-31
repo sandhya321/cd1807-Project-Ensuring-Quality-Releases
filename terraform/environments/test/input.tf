@@ -40,6 +40,11 @@ variable "vm_admin_ssh_public_key" {
   type    = string
   default = ""
 }
+variable "monitor_alert_email" {
+  type        = string
+  description = "Email address for Azure Monitor App Service alerts."
+  sensitive   = true
+}
 variable "vm_admin_source_address_prefix" {
   type = string
 

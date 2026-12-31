@@ -126,3 +126,40 @@ resource "azurerm_monitor_data_collection_rule_association" "selenium" {
 
   depends_on = [module.vm]
 }
+
+resource "azurerm_monitor_action_group" "app_service" {
+  name                = "${var.application_type}-app-alerts"
+  resource_group_name = data.azurerm_resource_group.deployment.name
+  short_name          = "qltyapp"
+  location            = "global"
+
+  email_receiver {
+    name                    = "project-owner"
+    email_address           = var.monitor_alert_email
+    use_common_alert_schema = true
+  }
+}
+
+resource "azurerm_monitor_metric_alert" "app_service_requests" {
+  name                = "${var.application_type}-app-requests"
+  resource_group_name = data.azurerm_resource_group.deployment.name
+  scopes              = [module.appservice.app_service_id]
+  description         = "Notify when App Service request volume exceeds 100 in five minutes."
+  severity            = 3
+  enabled             = true
+  frequency           = "PT1M"
+  window_size         = "PT5M"
+  auto_mitigate       = true
+
+  criteria {
+    metric_namespace = "Microsoft.Web/sites"
+    metric_name      = "Requests"
+    aggregation      = "Total"
+    operator         = "GreaterThan"
+    threshold        = 100
+  }
+
+  action {
+    action_group_id = azurerm_monitor_action_group.app_service.id
+  }
+}

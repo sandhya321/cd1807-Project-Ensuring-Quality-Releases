@@ -67,9 +67,9 @@ sudo apt-get install -y python3-venv ./google-chrome-stable_current_amd64.deb
 google-chrome --version
 ```
 
-The pipeline uses Selenium Manager to obtain a compatible ChromeDriver, so the VM needs outbound internet access. It tees the test output to `/home/testuser/selenium-logs/saucedemo-<BuildId>.log` and publishes the log as the `SeleniumTestLog` artifact even if the test fails.
+The pipeline uses Selenium Manager to obtain a compatible ChromeDriver, so the VM needs outbound internet access. It prefixes each output line with an ISO 8601 UTC timestamp, writes it to `/home/testuser/selenium-logs/saucedemo-<BuildId>.log`, and publishes the log as the `SeleniumTestLog` artifact even if the test fails.
 
-Terraform configures Azure Monitor Agent on the VM and creates a Log Analytics workspace, custom table, data collection endpoint, and Linux data collection rule for `/home/<vm_admin_username>/selenium-logs/*.log`. The table is `SeleniumTestLogs_CL`. After a pipeline run, query the workspace:
+Terraform configures Azure Monitor Agent on the VM and creates a Log Analytics workspace, custom table, data collection endpoint, and Linux data collection rule for `/home/<vm_admin_username>/selenium-logs/*.log`. The table is `SeleniumTestLogs_CL`. The ISO 8601 prefix is required by the data collection rule to parse each log record. After a pipeline run, query the workspace:
 
 ```kusto
 SeleniumTestLogs_CL
@@ -80,8 +80,10 @@ SeleniumTestLogs_CL
 
 Allow a few minutes for Azure Monitor Agent to ingest the file. The VM username used in the log path is the Terraform variable `vm_admin_username`; keep it aligned with the `seleniumLogDirectory` pipeline variable.
 
+Terraform also creates the `quality-release-app-alerts` email action group and an enabled App Service metric alert. The alert checks the `Requests` total every minute over a five-minute window and notifies when it exceeds 100, a threshold intended to fire during JMeter load tests without alerting on ordinary single requests. Set the Azure DevOps pipeline secret variable `monitorAlertEmail` to the recipient address; the Terraform stage passes it as `TF_VAR_monitor_alert_email`.
+
 Queue the pipeline with `runPerformanceTests` set to `true` to additionally run the JMeter stress and endurance suites against the deployed App Service; their HTML reports are published and each suite must stay at or below a 10% error rate.
 
-When the test stages pass, ArchiveFiles creates ZIPs for `automatedtesting/selenium`, the Linux FakeRestAPI, and `automatedtesting/jmeter/test-suite`. The `QualityReleasePackages` artifact is published from the Linux VM registered in the Azure DevOps Environment `test-vm` tagged `linux,test`; that VM must be online before this final packaging stage runs.
+When the test stages pass, ArchiveFiles creates ZIPs for `automatedtesting/selenium`, the Linux FakeRestAPI, and `automatedtesting/jmeter/test-suite` on a hosted Ubuntu agent and publishes the `QualityReleasePackages` artifact. The `test-vm` remains required for Selenium execution and log collection.
 
 The pipeline leaves the Terraform-managed resources running; use `terraform destroy` when you intend to remove them. Create an Azure Resource Manager service connection named `myServiceConnection`, or change `azureServiceConnectionId` to its actual name. The pipeline uses the existing `Azuredevops` state group. The VM module currently uses the standard Ubuntu 22.04 image; create a custom image before changing it to a custom image ID. The SSH public key is passed to Terraform as a pipeline variable; never add the private key to the repository.

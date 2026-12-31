@@ -83,6 +83,7 @@ stages:
             env:
               ARM_USE_CLI: 'true'
               TF_VAR_vm_admin_ssh_public_key: '$(vmAdminSshPublicKey)'
+              TF_VAR_monitor_alert_email: '$(monitorAlertEmail)'
 
   - stage: PackageFakeRestAPI
     displayName: Package FakeRestAPI for deployment
@@ -239,7 +240,10 @@ stages:
                       python3 -m venv "$(Agent.TempDirectory)/selenium-venv"
                       "$(Agent.TempDirectory)/selenium-venv/bin/pip" install selenium
                       "$(Agent.TempDirectory)/selenium-venv/bin/python" automatedtesting/selenium/login.py
-                    } 2>&1 | tee -a "$log_file"
+                    } 2>&1 |
+                      while IFS= read -r line; do
+                        printf '%s %s\n' "$(date -u +'%Y-%m-%dT%H:%M:%S.%3NZ')" "$line"
+                      done | tee -a "$log_file"
                   displayName: Run and capture Selenium suite
 
                 - task: PublishPipelineArtifact@1
