@@ -67,7 +67,7 @@ sudo apt-get install -y python3-venv ./google-chrome-stable_current_amd64.deb
 google-chrome --version
 ```
 
-The pipeline uses Selenium Manager to obtain a compatible ChromeDriver, so the VM needs outbound internet access. It prefixes each output line with an ISO 8601 UTC timestamp, writes it to `/home/testuser/selenium-logs/saucedemo-<BuildId>.log`, and publishes the log as the `SeleniumTestLog` artifact even if the test fails.
+The pipeline uses Selenium Manager to obtain a compatible ChromeDriver, so the VM needs outbound internet access. It forces UTF-8 output, prefixes each line with an ISO 8601 UTC timestamp, validates the log encoding, writes it to `/home/testuser/selenium-logs/saucedemo-<BuildId>.log`, and publishes the log as the `SeleniumTestLog` artifact even if the test fails.
 
 Terraform configures Azure Monitor Agent on the VM and creates a Log Analytics workspace, custom table, data collection endpoint, and Linux data collection rule for `/home/<vm_admin_username>/selenium-logs/*.log`. The table is `SeleniumTestLogs_CL`. The ISO 8601 prefix is required by the data collection rule to parse each log record. After a pipeline run, query the workspace:
 

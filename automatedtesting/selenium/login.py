@@ -41,6 +41,11 @@ def login(user, password):
         for index in range(expected_count):
             item = driver.find_elements(By.CLASS_NAME, "inventory_item")[index]
             item.find_element(By.CSS_SELECTOR, "button.btn_inventory").click()
+            WebDriverWait(driver, 10).until(
+                EC.text_to_be_present_in_element(
+                    (By.CLASS_NAME, "shopping_cart_badge"), str(index + 1)
+                )
+            )
             print(f"Added to cart: {product_names[index]}")
 
         driver.find_element(By.CLASS_NAME, "shopping_cart_link").click()

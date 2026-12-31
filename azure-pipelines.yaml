@@ -224,6 +224,8 @@ stages:
 
                 - script: |
                     set -euo pipefail
+                    export LC_ALL=C.UTF-8
+                    export PYTHONIOENCODING=utf-8
                     log_dir="$(seleniumLogDirectory)"
                     log_file="$log_dir/saucedemo-$(Build.BuildId).log"
                     echo "##vso[task.setvariable variable=seleniumLogFile]$log_file"
@@ -245,6 +247,16 @@ stages:
                         printf '%s %s\n' "$(date -u +'%Y-%m-%dT%H:%M:%S.%3NZ')" "$line"
                       done | tee -a "$log_file"
                   displayName: Run and capture Selenium suite
+
+                - script: |
+                    python3 - <<'PY'
+                    from pathlib import Path
+
+                    Path("$(seleniumLogFile)").read_text(encoding="utf-8")
+                    print("Selenium log is valid UTF-8.")
+                    PY
+                  displayName: Verify Selenium log encoding
+                  condition: succeededOrFailed()
 
                 - task: PublishPipelineArtifact@1
                   displayName: Publish Selenium log
