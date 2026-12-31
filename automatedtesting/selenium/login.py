@@ -62,18 +62,19 @@ def login(user, password):
         while cart_items := driver.find_elements(By.CLASS_NAME, "cart_item"):
             remaining_count = len(cart_items)
             item = cart_items[0]
-            removed_items.append(
-                item.find_element(By.CLASS_NAME, "inventory_item_name").text
-            )
-            item.find_element(By.NAME, "remove").click()
+            removed_name = item.find_element(
+                By.CLASS_NAME, "inventory_item_name"
+            ).text
+            item.find_element(By.CSS_SELECTOR, "button.cart_button").click()
             WebDriverWait(driver, 10).until(
                 lambda current_driver: len(
                     current_driver.find_elements(By.CLASS_NAME, "cart_item")
                 )
                 < remaining_count
             )
+            removed_items.append(removed_name)
+            print(f"Removed from cart: {removed_name}")
         assert set(removed_items) == set(product_names), "Removed products do not match added products"
-        print("Products removed from cart: " + ", ".join(removed_items))
         print(f"PASS: all {expected_count} products removed from cart")
 
         driver.find_element(By.ID, "react-burger-menu-btn").click()
