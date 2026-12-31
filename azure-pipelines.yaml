@@ -321,44 +321,39 @@ stages:
       in(dependencies.JMeterTests.result, 'Succeeded', 'Skipped')
       )
     jobs:
-      - deployment: ArchivePackages
-        environment:
-          name: test-vm
-          resourceType: VirtualMachine
-          tags: linux,test
-        strategy:
-          runOnce:
-            deploy:
-              steps:
-                - checkout: self
+      - job: ArchivePackages
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - checkout: self
 
-                - task: DownloadPipelineArtifact@2
-                  displayName: Download FakeRestAPI package
-                  inputs:
-                    artifact: FakeRestAPI
-                    path: '$(Build.ArtifactStagingDirectory)'
+          - task: DownloadPipelineArtifact@2
+            displayName: Download FakeRestAPI package
+            inputs:
+              artifact: FakeRestAPI
+              path: '$(Build.ArtifactStagingDirectory)'
 
-                - task: ArchiveFiles@2
-                  displayName: Archive Selenium tests
-                  inputs:
-                    rootFolderOrFile: '$(Build.SourcesDirectory)/automatedtesting/selenium'
-                    includeRootFolder: false
-                    archiveType: zip
-                    archiveFile: '$(Build.ArtifactStagingDirectory)/selenium.zip'
-                    replaceExistingArchive: true
+          - task: ArchiveFiles@2
+            displayName: Archive Selenium tests
+            inputs:
+              rootFolderOrFile: '$(Build.SourcesDirectory)/automatedtesting/selenium'
+              includeRootFolder: false
+              archiveType: zip
+              archiveFile: '$(Build.ArtifactStagingDirectory)/selenium.zip'
+              replaceExistingArchive: true
 
-                - task: ArchiveFiles@2
-                  displayName: Archive JMeter test suites
-                  inputs:
-                    rootFolderOrFile: '$(Build.SourcesDirectory)/automatedtesting/jmeter/test-suite'
-                    includeRootFolder: false
-                    archiveType: zip
-                    archiveFile: '$(Build.ArtifactStagingDirectory)/jmeter-test-suite.zip'
-                    replaceExistingArchive: true
+          - task: ArchiveFiles@2
+            displayName: Archive JMeter test suites
+            inputs:
+              rootFolderOrFile: '$(Build.SourcesDirectory)/automatedtesting/jmeter/test-suite'
+              includeRootFolder: false
+              archiveType: zip
+              archiveFile: '$(Build.ArtifactStagingDirectory)/jmeter-test-suite.zip'
+              replaceExistingArchive: true
 
-                - task: PublishPipelineArtifact@1
-                  displayName: Publish test packages
-                  inputs:
-                    targetPath: '$(Build.ArtifactStagingDirectory)'
-                    artifact: QualityReleasePackages
-                    publishLocation: pipeline
+          - task: PublishPipelineArtifact@1
+            displayName: Publish test packages
+            inputs:
+              targetPath: '$(Build.ArtifactStagingDirectory)'
+              artifact: QualityReleasePackages
+              publishLocation: pipeline
