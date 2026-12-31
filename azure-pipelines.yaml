@@ -3,6 +3,9 @@ name: Terraform validation
 trigger:
   - main
 
+pool:
+  vmImage: ubuntu-latest
+
 variables:
   terraformVersion: '1.12.2'
   # Create this Azure Resource Manager service connection in Azure DevOps.
@@ -17,48 +20,66 @@ stages:
   - stage: TerraformValidation
     displayName: Terraform validation
     jobs:
-      - deployment: ValidateAndPlan
+      - job: ValidateAndPlan
         displayName: Initialize, validate, and plan
-        environment:
-          name: test-vm
-          resourceType: VirtualMachine
-        strategy:
-          runOnce:
-            deploy:
-              steps:
-                - checkout: self
+        steps:
+          - checkout: self
 
-                - task: ms-devlabs.custom-terraform-tasks.custom-terraform-installer-task.TerraformInstaller@0
-                  displayName: Install Terraform
-                  inputs:
-                    terraformVersion: '$(terraformVersion)'
+          - task: ms-devlabs.custom-terraform-tasks.custom-terraform-installer-task.TerraformInstaller@0
+            displayName: Install Terraform
+            inputs:
+              terraformVersion: '$(terraformVersion)'
 
-                - task: ms-devlabs.custom-terraform-tasks.custom-terraform-release-task.TerraformTaskV3@3
-                  displayName: Terraform init
-                  inputs:
-                    provider: azurerm
-                    command: init
-                    workingDirectory: '$(System.DefaultWorkingDirectory)/terraform/environments/test'
-                    backendServiceArm: '$(azureServiceConnectionId)'
-                    backendAzureRmResourceGroupName: '$(tfStateResourceGroup)'
-                    backendAzureRmStorageAccountName: '$(tfStateStorageAccount)'
-                    backendAzureRmContainerName: '$(tfStateContainer)'
-                    backendAzureRmKey: '$(tfStateKey)'
+          - task: ms-devlabs.custom-terraform-tasks.custom-terraform-release-task.TerraformTaskV3@3
+            displayName: Terraform init
+            inputs:
+              provider: azurerm
+              command: init
+              workingDirectory: '$(System.DefaultWorkingDirectory)/terraform/environments/test'
+              backendServiceArm: '$(azureServiceConnectionId)'
+              backendAzureRmResourceGroupName: '$(tfStateResourceGroup)'
+              backendAzureRmStorageAccountName: '$(tfStateStorageAccount)'
+              backendAzureRmContainerName: '$(tfStateContainer)'
+              backendAzureRmKey: '$(tfStateKey)'
 
-                - task: ms-devlabs.custom-terraform-tasks.custom-terraform-release-task.TerraformTaskV3@3
-                  displayName: Terraform validate
-                  inputs:
-                    provider: azurerm
-                    command: validate
-                    workingDirectory: '$(System.DefaultWorkingDirectory)/terraform/environments/test'
+          - task: ms-devlabs.custom-terraform-tasks.custom-terraform-release-task.TerraformTaskV3@3
+            displayName: Terraform validate
+            inputs:
+              provider: azurerm
+              command: validate
+              workingDirectory: '$(System.DefaultWorkingDirectory)/terraform/environments/test'
 
-                - task: ms-devlabs.custom-terraform-tasks.custom-terraform-release-task.TerraformTaskV3@3
-                  displayName: Terraform apply
-                  inputs:
-                    provider: azurerm
-                    command: apply
-                    commandOptions: '-auto-approve'
-                    workingDirectory: '$(System.DefaultWorkingDirectory)/terraform/environments/test'
-                    environmentServiceNameAzureRM: '$(azureServiceConnectionId)'
-                  env:
-                    TF_VAR_vm_admin_ssh_public_key: '$(vmAdminSshPublicKey)'
+          - task: ms-devlabs.custom-terraform-tasks.custom-terraform-release-task.TerraformTaskV3@3
+            displayName: Terraform apply
+            inputs:
+              provider: azurerm
+              command: apply
+              commandOptions: '-auto-approve'
+              workingDirectory: '$(System.DefaultWorkingDirectory)/terraform/environments/test'
+              environmentServiceNameAzureRM: '$(azureServiceConnectionId)'
+            env:
+              TF_VAR_vm_admin_ssh_public_key: '$(vmAdminSshPublicKey)'
+
+  - stage: PackageFakeRestAPI
+    displayName: Package FakeRestAPI
+    dependsOn: TerraformValidation
+    jobs:
+      - job: Package
+        steps:
+          - checkout: self
+
+          - task: ArchiveFiles@2
+            displayName: Archive FakeRestAPI
+            inputs:
+              rootFolderOrFile: '$(Build.SourcesDirectory)/automatedtesting/jmeter/fakerestapi'
+              includeRootFolder: false
+              archiveType: zip
+              archiveFile: '$(Build.ArtifactStagingDirectory)/FakeRestAPI.zip'
+              replaceExistingArchive: true
+
+          - task: PublishPipelineArtifact@1
+            displayName: Publish FakeRestAPI package
+            inputs:
+              targetPath: '$(Build.ArtifactStagingDirectory)'
+              artifact: FakeRestAPI
+              publishLocation: pipeline
