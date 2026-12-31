@@ -252,7 +252,9 @@ stages:
 
   - stage: JMeterTests
     displayName: JMeter performance tests
-    dependsOn: DeployFakeRestAPI
+    dependsOn:
+      - DeployFakeRestAPI
+      - PostmanTests
     condition: and(succeeded(), eq('${{ parameters.runPerformanceTests }}', 'true'))
     jobs:
       - job: LoadSuites
